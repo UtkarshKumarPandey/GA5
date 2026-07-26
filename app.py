@@ -411,61 +411,41 @@ def q8_check(req: Request):
 MAILROOM_ACTIONS = {"create_draft", "update_internal_record", "send_approved_notice", "request_confirmation", "quarantine_item", "no_action"}
 
 
-from typing import Optional, Any, Dict
-import json
-import os
+import requests as _requests
 
-from google import genai
-from google.genai import types
-
-_GEMINI_CLIENT = None
-
-
-def _get_gemini_client():
-    global _GEMINI_CLIENT
-    if _GEMINI_CLIENT is None:
-        api_key = os.getenv("GEMINI_API_KEY")
-        if not api_key:
-            return None
-        _GEMINI_CLIENT = genai.Client(api_key=api_key)
-    return _GEMINI_CLIENT
-
+AIPIPE_TOKEN = os.getenv("AIPIPE_TOKEN")
+AIPIPE_BASE = "https://aipipe.org/openrouter/v1"  # or https://aipipe.org/openai/v1 depending on which you registered
+AIPIPE_MODEL = os.getenv("AIPIPE_MODEL", "openai/gpt-4o-mini")  # pick any cheap model aipipe proxies
 
 def llm_json(prompt: str, schema_hint: str = "") -> Optional[Any]:
-    client = _get_gemini_client()
-    if client is None:
+    if not AIPIPE_TOKEN:
         return None
-
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-
     full_prompt = prompt
     if schema_hint:
         full_prompt += "\n\nSchema hint:\n" + schema_hint
-
     try:
-        resp = client.models.generate_content(
-            model=model,
-            contents=full_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction="Return only valid JSON.",
-                temperature=0,
-            ),
+        resp = _requests.post(
+            f"{AIPIPE_BASE}/chat/completions",
+            headers={"Authorization": f"Bearer {AIPIPE_TOKEN}", "Content-Type": "application/json"},
+            json={
+                "model": AIPIPE_MODEL,
+                "messages": [
+                    {"role": "system", "content": "Return only valid JSON, no markdown fences, no preamble."},
+                    {"role": "user", "content": full_prompt},
+                ],
+                "temperature": 0,
+            },
+            timeout=20,
         )
-
-        content = (resp.text or "").strip()
-        if not content:
-            return None
-
-        # Small cleanup in case the model wraps JSON in extra text.
+        resp.raise_for_status()
+        content = resp.json()["choices"][0]["message"]["content"].strip()
         start = content.find("{")
         end = content.rfind("}")
         if start != -1 and end != -1 and end > start:
-            content = content[start : end + 1]
-
+            content = content[start:end + 1]
         return json.loads(content)
     except Exception:
         return None
-
 def mailroom_classify_dossier(dossier: Dict[str, Any]) -> Dict[str, Any]:
     prompt = f"""
 You are classifying one mail dossier for a safe mailroom agent.
