@@ -189,6 +189,14 @@ def recursive_b64_decode(text: str, depth: int = 3) -> str:
     return current
 
 
+
+@APP.middleware("http")
+async def capture_body(request: Request, call_next):
+    body = await request.body()
+    request.scope["body"] = body
+    response = await call_next(request)
+    return response
+
 # ------------------------- q2 -------------------------
 
 @APP.post("/prorate")
