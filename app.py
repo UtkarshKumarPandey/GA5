@@ -538,6 +538,9 @@ def bearer_principal(auth: Optional[str]) -> str:
 def a2a_storage_key(principal: str, message_id: str) -> str:
     return f"a2a:{principal}:{message_id}"
 
+@APP.get("/.well-known/agent-card.json")
+def a2a_card_root(request: Request):
+    return a2a_card(request)
 
 @APP.get(f"{A2A_PREFIX}/.well-known/agent-card.json")
 def a2a_card(request: Request):
